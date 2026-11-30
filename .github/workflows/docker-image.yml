@@ -42,7 +42,19 @@ jobs:
           # Empty string falls back to the triggering ref.
           ref: ${{ github.event.inputs.ref || github.ref }}
           # Needed to build the Komelia web UI that komf serves at "/".
-          submodules: recursive
+          submodules: true
+
+      # Komelia's own submodules are mostly native libraries for its desktop and
+      # Android apps, which this build never compiles, and one of them
+      # (microsoft/onnxruntime) can no longer be cloned. Fetch only the Kotlin
+      # libraries its Gradle build includes.
+      - name: Check out Komelia's Kotlin submodules
+        run: |
+          git -C Komelia submodule update --init --recursive --depth 1 \
+            third_party/secret-service \
+            third_party/compose-sonner \
+            third_party/ChipTextField \
+            third_party/indexeddb
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
