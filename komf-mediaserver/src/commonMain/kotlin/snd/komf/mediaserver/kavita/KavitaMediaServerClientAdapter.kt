@@ -4,6 +4,14 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.atTime
 import snd.komf.mediaserver.MediaServerClient
@@ -46,11 +54,16 @@ import snd.komf.model.Image
 import snd.komf.model.SeriesStatus
 import snd.komf.model.WebLink
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.seconds
 import kotlin.io.path.nameWithoutExtension
 
 private val logger = KotlinLogging.logger {}
 
 class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : MediaServerClient {
+    private val backgroundSaves = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val seriesSaveLock = Mutex()
+    private val commitPollInterval = 5.seconds
 
     override suspend fun getSeries(seriesId: MediaServerSeriesId): MediaServerSeries {
         val kavitaSeriesId = seriesId.toKavitaSeriesId()
@@ -132,7 +145,44 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
         }
 
         val oldMetadata = kavitaClient.getSeriesMetadata(seriesId.toKavitaSeriesId())
-        kavitaClient.updateSeriesMetadata(metadata.toKavitaSeriesMetadataUpdate(oldMetadata))
+        saveSeriesMetadata(oldMetadata, metadata.toKavitaSeriesMetadataUpdate(oldMetadata))
+    }
+
+    // Kavita commits series metadata, then cleans unused people, genres, tags,
+    // collections, reading lists and abandoned reading progress out of the whole
+    // database before it answers. That can take minutes on a large library, and
+    // the cleanup has nothing left to do with this series. So the request runs in
+    // the background and the caller returns as soon as Kavita reports the new
+    // metadata, or as soon as the request itself finishes, whichever comes first.
+    // A request Kavita rejects outright still fails the caller.
+    //
+    // Saves are sent one at a time, so a library-wide update still waits for each
+    // cleanup to finish instead of running many of them at once on Kavita.
+    private suspend fun saveSeriesMetadata(
+        before: KavitaSeriesMetadata,
+        request: KavitaSeriesMetadataUpdateRequest,
+    ) {
+        val seriesId = before.seriesId
+        val callerMovedOn = AtomicBoolean(false)
+        val save = backgroundSaves.async {
+            seriesSaveLock.withLock { kavitaClient.updateSeriesMetadata(request) }
+        }
+        save.invokeOnCompletion { error ->
+            if (error != null && callerMovedOn.get())
+                logger.warn(error) { "Kavita series ${seriesId.value} metadata request failed after the metadata was saved" }
+        }
+
+        while (true) {
+            val finished = withTimeoutOrNull(commitPollInterval) { save.await() }
+            if (finished != null) return
+
+            val current = runCatching { kavitaClient.getSeriesMetadata(seriesId) }.getOrNull()
+            if (current != null && current != before) {
+                callerMovedOn.set(true)
+                logger.info { "Kavita saved metadata for series ${seriesId.value}; not waiting for its database cleanup" }
+                return
+            }
+        }
     }
 
     // Kavita rejects (400) a name or localized name that another series in the
@@ -189,7 +239,8 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
     override suspend fun resetSeriesMetadata(seriesId: MediaServerSeriesId, seriesName: String) {
         val series = kavitaClient.getSeries(seriesId.toKavitaSeriesId())
         updateSeriesTitles(series, series.toKavitaResetRequest())
-        kavitaClient.updateSeriesMetadata(kavitaSeriesResetRequest(seriesId.toKavitaSeriesId()))
+        val oldMetadata = kavitaClient.getSeriesMetadata(series.id)
+        saveSeriesMetadata(oldMetadata, kavitaSeriesResetRequest(series.id))
     }
 
     override suspend fun uploadSeriesThumbnail(

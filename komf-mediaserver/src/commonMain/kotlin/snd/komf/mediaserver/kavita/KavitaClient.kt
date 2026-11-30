@@ -96,13 +96,14 @@ class KavitaClient(
     }
 
     // Kavita saves the metadata, then cleans unused people, genres, tags and
-    // reading progress out of the whole database before it answers. On a large
-    // or busy server that outlasts the usual 30 second read timeout, and the
-    // timeout would stop the update before covers and chapters are written.
+    // reading progress out of the whole database before it answers, which can
+    // take many minutes on a large library. The adapter does not wait for that
+    // answer once the metadata is saved, but it sends saves one at a time, so the
+    // timeout is long enough to let each cleanup finish before the next save.
     suspend fun updateSeriesMetadata(metadata: KavitaSeriesMetadataUpdateRequest) {
         updatesRateLimiter.acquire()
         ktor.post("api/series/metadata") {
-            timeout { socketTimeoutMillis = 5.minutes.inWholeMilliseconds }
+            timeout { socketTimeoutMillis = 30.minutes.inWholeMilliseconds }
             contentType(ContentType.Application.Json)
             setBody(metadata)
         }

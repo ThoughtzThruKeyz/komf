@@ -41,8 +41,10 @@ class MetadataUpdater(
 
     suspend fun updateMetadata(series: MediaServerSeries, metadata: SeriesAndBookMetadata) {
         val processedMetadata = postProcessor.process(metadata)
-        updateSeriesMetadata(series, processedMetadata.seriesMetadata)
+        // Series metadata goes last: Kavita cleans its whole database after saving
+        // it, and books and covers written before that do not wait on the cleanup.
         updateBookMetadata(unprocessedMetadata = metadata, processedMetadata = processedMetadata)
+        updateSeriesMetadata(series, processedMetadata.seriesMetadata)
 
         if (updateModes.any { it in requireMetadataRefresh })
             mediaServerClient.refreshMetadata(series.libraryId, series.id)
@@ -63,18 +65,6 @@ class MetadataUpdater(
     }
 
     private suspend fun updateSeriesMetadata(series: MediaServerSeries, metadata: SeriesMetadata) {
-        updateModes.forEach {
-            when (it) {
-                UpdateMode.API -> {
-                    logger.info { "updating series ${series.name}" }
-                    val metadataUpdate = metadataUpdateMapper.toSeriesMetadataUpdate(metadata, series.metadata)
-                    mediaServerClient.updateSeriesMetadata(series.id, metadataUpdate)
-                }
-
-                UpdateMode.COMIC_INFO -> {}
-            }
-        }
-
         val newThumbnail = if (uploadSeriesCovers) metadata.thumbnail else null
         val thumbnailId = replaceSeriesThumbnail(series.id, newThumbnail)
 
@@ -85,6 +75,18 @@ class MetadataUpdater(
                 seriesId = series.id,
                 thumbnailId = thumbnailId,
             )
+        }
+
+        updateModes.forEach {
+            when (it) {
+                UpdateMode.API -> {
+                    logger.info { "updating series ${series.name}" }
+                    val metadataUpdate = metadataUpdateMapper.toSeriesMetadataUpdate(metadata, series.metadata)
+                    mediaServerClient.updateSeriesMetadata(series.id, metadataUpdate)
+                }
+
+                UpdateMode.COMIC_INFO -> {}
+            }
         }
     }
 
@@ -194,9 +196,8 @@ class MetadataUpdater(
         return uploadedThumbnail?.id
     }
 
+    // Series metadata goes last, as in updateMetadata.
     private suspend fun resetSeriesMetadata(series: MediaServerSeries, removeComicInfo: Boolean) {
-        mediaServerClient.resetSeriesMetadata(series.id, series.name)
-
         mediaServerClient.getBooks(series.id)
             .sortedWith(compareBy(natSortComparator) { it.name })
             .forEachIndexed { index, book ->
@@ -206,6 +207,8 @@ class MetadataUpdater(
 
         replaceSeriesThumbnail(series.id, null)
         seriesThumbnailsRepository.delete(series.id)
+
+        mediaServerClient.resetSeriesMetadata(series.id, series.name)
     }
 
     private suspend fun resetBookMetadata(book: MediaServerBook, sortNumber: Int?) {
