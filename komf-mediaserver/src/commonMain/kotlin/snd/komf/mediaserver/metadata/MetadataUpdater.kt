@@ -39,15 +39,29 @@ class MetadataUpdater(
     private val requireMetadataRefresh = setOf(UpdateMode.COMIC_INFO)
     private val natSortComparator: Comparator<String> = caseInsensitiveNatSortComparator()
 
-    suspend fun updateMetadata(series: MediaServerSeries, metadata: SeriesAndBookMetadata) {
+    // onProgress is called with (completed steps, total steps): once before any
+    // writes, after each book, and after the series, which is the last step.
+    suspend fun updateMetadata(
+        series: MediaServerSeries,
+        metadata: SeriesAndBookMetadata,
+        onProgress: suspend (completedSteps: Int, totalSteps: Int) -> Unit = { _, _ -> },
+    ) {
         val processedMetadata = postProcessor.process(metadata)
+        val totalSteps = processedMetadata.bookMetadata.size + 1
+        onProgress(0, totalSteps)
+
         // Series metadata goes last: Kavita cleans its whole database after saving
         // it, and books and covers written before that do not wait on the cleanup.
-        updateBookMetadata(unprocessedMetadata = metadata, processedMetadata = processedMetadata)
+        updateBookMetadata(
+            unprocessedMetadata = metadata,
+            processedMetadata = processedMetadata,
+            onBookDone = { booksDone -> onProgress(booksDone, totalSteps) }
+        )
         updateSeriesMetadata(series, processedMetadata.seriesMetadata)
 
         if (updateModes.any { it in requireMetadataRefresh })
             mediaServerClient.refreshMetadata(series.libraryId, series.id)
+        onProgress(totalSteps, totalSteps)
     }
 
     suspend fun resetLibraryMetadata(libraryId: MediaServerLibraryId, removeComicInfo: Boolean) {
@@ -92,17 +106,19 @@ class MetadataUpdater(
 
     private suspend fun updateBookMetadata(
         unprocessedMetadata: SeriesAndBookMetadata,
-        processedMetadata: SeriesAndBookMetadata
+        processedMetadata: SeriesAndBookMetadata,
+        onBookDone: suspend (booksDone: Int) -> Unit,
     ) {
         val bookIdToWriteSeriesMetadata = bookToWriteSeriesMetadata(unprocessedMetadata.bookMetadata)
 
-        processedMetadata.bookMetadata.forEach { (book, metadata) ->
+        processedMetadata.bookMetadata.entries.forEachIndexed { index, (book, metadata) ->
             updateBookMetadata(
                 book,
                 metadata,
                 processedMetadata.seriesMetadata,
                 book.id == bookIdToWriteSeriesMetadata
             )
+            onBookDone(index + 1)
         }
     }
 
