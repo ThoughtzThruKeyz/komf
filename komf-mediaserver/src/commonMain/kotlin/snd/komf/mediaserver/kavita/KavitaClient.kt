@@ -43,6 +43,10 @@ class KavitaClient(
 ) {
     private val updatesRateLimiter = rateLimiter(eventsPerInterval = 120, interval = 60.seconds)
 
+    // Kavita waits up to 30 seconds for its database lock before failing a write,
+    // so give writes longer than that to get Kavita's own answer.
+    private val writeTimeout = 90.seconds
+
     suspend fun getSeries(seriesId: KavitaSeriesId): KavitaSeries {
         return ktor.get("api/series/${seriesId.value}").body()
     }
@@ -90,6 +94,7 @@ class KavitaClient(
     suspend fun updateSeries(seriesUpdate: KavitaSeriesUpdateRequest) {
         updatesRateLimiter.acquire()
         ktor.post("api/series/update") {
+            timeout { socketTimeoutMillis = writeTimeout.inWholeMilliseconds }
             contentType(ContentType.Application.Json)
             setBody(seriesUpdate)
         }
@@ -112,6 +117,7 @@ class KavitaClient(
     suspend fun updateChapterMetadata(metadata: KavitaChapterMetadataUpdateRequest) {
         updatesRateLimiter.acquire()
         ktor.post("api/chapter/update") {
+            timeout { socketTimeoutMillis = writeTimeout.inWholeMilliseconds }
             contentType(ContentType.Application.Json)
             setBody(metadata)
         }
@@ -170,6 +176,7 @@ class KavitaClient(
         updatesRateLimiter.acquire()
         val base64Image = Base64.getEncoder().encodeToString(cover.bytes)
         ktor.post("api/upload/series") {
+            timeout { socketTimeoutMillis = writeTimeout.inWholeMilliseconds }
             contentType(ContentType.Application.Json)
             setBody(KavitaCoverUploadRequest(id = seriesId.value, url = base64Image, lockCover))
         }
@@ -179,6 +186,7 @@ class KavitaClient(
         updatesRateLimiter.acquire()
         val base64Image = Base64.getEncoder().encodeToString(cover.bytes)
         ktor.post("api/upload/volume") {
+            timeout { socketTimeoutMillis = writeTimeout.inWholeMilliseconds }
             contentType(ContentType.Application.Json)
             setBody(KavitaCoverUploadRequest(id = volumeId.value, url = base64Image, lockCover))
         }
@@ -206,6 +214,7 @@ class KavitaClient(
 
     suspend fun resetChapterLock(chapterId: KavitaChapterId) {
         ktor.post("api/upload/chapter") {
+            timeout { socketTimeoutMillis = writeTimeout.inWholeMilliseconds }
             contentType(ContentType.Application.Json)
             setBody(KavitaCoverUploadRequest(id = chapterId.value, url = "", lockCover = false))
         }

@@ -130,6 +130,7 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
         seriesId: MediaServerSeriesId,
         metadata: MediaServerSeriesMetadataUpdate
     ) {
+        awaitPendingSeriesSave()
         val newName = metadata.title?.name?.takeIf { it.isNotBlank() }
         val localizedName = metadata.alternativeTitles?.find { it.language != null }
         if (newName != null || metadata.titleSort != null || localizedName != null) {
@@ -158,6 +159,16 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
     //
     // Saves are sent one at a time, so a library-wide update still waits for each
     // cleanup to finish instead of running many of them at once on Kavita.
+    // While Kavita cleans up after a series save, its database lock keeps other
+    // writes waiting, and Kavita gives up on them after 30 seconds. So before
+    // writing anything, wait for komf's own previous series save, cleanup
+    // included, to finish instead of running into it.
+    private suspend fun awaitPendingSeriesSave() {
+        if (!seriesSaveLock.isLocked) return
+        logger.info { "Waiting for Kavita to finish cleaning up after the previous series save" }
+        seriesSaveLock.withLock { }
+    }
+
     private suspend fun saveSeriesMetadata(
         before: KavitaSeriesMetadata,
         request: KavitaSeriesMetadataUpdateRequest,
@@ -220,11 +231,13 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
     }
 
     override suspend fun deleteSeriesThumbnail(seriesId: MediaServerSeriesId, thumbnailId: MediaServerThumbnailId) {
+        awaitPendingSeriesSave()
         val series = kavitaClient.getSeries(seriesId.toKavitaSeriesId())
         kavitaClient.updateSeries(series.toKavitaCoverResetRequest())
     }
 
     override suspend fun updateBookMetadata(bookId: MediaServerBookId, metadata: MediaServerBookMetadataUpdate) {
+        awaitPendingSeriesSave()
         val currentChapter = kavitaClient.getChapter(bookId.toKavitaChapterId())
         val request = metadata.toKavitaChapterMetadataUpdate(currentChapter)
         kavitaClient.updateChapterMetadata(request)
@@ -233,10 +246,12 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
     override suspend fun deleteBookThumbnail(bookId: MediaServerBookId, thumbnailId: MediaServerThumbnailId) {}
 
     override suspend fun resetBookMetadata(bookId: MediaServerBookId, bookName: String, bookNumber: Int?) {
+        awaitPendingSeriesSave()
         kavitaClient.resetChapterLock(bookId.toKavitaChapterId())
     }
 
     override suspend fun resetSeriesMetadata(seriesId: MediaServerSeriesId, seriesName: String) {
+        awaitPendingSeriesSave()
         val series = kavitaClient.getSeries(seriesId.toKavitaSeriesId())
         updateSeriesTitles(series, series.toKavitaResetRequest())
         val oldMetadata = kavitaClient.getSeriesMetadata(series.id)
@@ -249,6 +264,7 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
         selected: Boolean,
         lock: Boolean
     ): MediaServerSeriesThumbnail? {
+        awaitPendingSeriesSave()
         kavitaClient.uploadSeriesCover(seriesId.toKavitaSeriesId(), thumbnail, lock)
         return null
     }
@@ -259,6 +275,7 @@ class KavitaMediaServerClientAdapter(private val kavitaClient: KavitaClient) : M
         selected: Boolean,
         lock: Boolean
     ): MediaServerBookThumbnail? {
+        awaitPendingSeriesSave()
         val chapter = kavitaClient.getChapter(bookId.toKavitaChapterId())
         kavitaClient.uploadVolumeCover(chapter.volumeId, thumbnail, lock)
         return null
