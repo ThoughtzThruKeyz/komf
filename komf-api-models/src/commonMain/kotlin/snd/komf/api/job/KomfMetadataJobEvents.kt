@@ -8,6 +8,7 @@ const val providerBookEventName = "ProviderBookEvent"
 const val providerCompletedEventName = "ProviderCompletedEvent"
 const val providerErrorEventName = "ProviderErrorEvent"
 const val postProcessingStartName = "PostProcessingStartEvent"
+const val postProcessingProgressName = "PostProcessingProgressEvent"
 const val processingErrorEvent = "ProcessingErrorEvent"
 const val eventsStreamNotFoundName = "EventStreamNotFoundEvent"
 
@@ -40,6 +41,14 @@ sealed interface KomfMetadataJobEvent {
 
     @Serializable
     data object PostProcessingStartEvent : KomfMetadataJobEvent
+
+    // Sent after each step of writing metadata to the media server: one step per
+    // book, then one for the series.
+    @Serializable
+    data class PostProcessingProgressEvent(
+        val completedSteps: Int,
+        val totalSteps: Int,
+    ) : KomfMetadataJobEvent
 
     @Serializable
     data class ProcessingErrorEvent(val message: String) : KomfMetadataJobEvent

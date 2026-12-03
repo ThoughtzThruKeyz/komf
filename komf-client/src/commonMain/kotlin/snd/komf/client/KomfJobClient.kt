@@ -19,6 +19,7 @@ import snd.komf.api.job.KomfMetadataJobEvent.UnknownEvent
 import snd.komf.api.job.KomfMetadataJobId
 import snd.komf.api.job.KomfMetadataJobStatus
 import snd.komf.api.job.eventsStreamNotFoundName
+import snd.komf.api.job.postProcessingProgressName
 import snd.komf.api.job.postProcessingStartName
 import snd.komf.api.job.processingErrorEvent
 import snd.komf.api.job.providerBookEventName
@@ -66,6 +67,7 @@ class KomfJobClient(
             providerErrorEventName -> decodeFromString<ProviderErrorEvent>(data)
             providerCompletedEventName -> decodeFromString<ProviderCompletedEvent>(data)
             postProcessingStartName -> KomfMetadataJobEvent.PostProcessingStartEvent
+            postProcessingProgressName -> decodeFromString<KomfMetadataJobEvent.PostProcessingProgressEvent>(data)
             processingErrorEvent -> decodeFromString<ProcessingErrorEvent>(data)
             eventsStreamNotFoundName -> KomfMetadataJobEvent.NotFound
             else -> UnknownEvent
