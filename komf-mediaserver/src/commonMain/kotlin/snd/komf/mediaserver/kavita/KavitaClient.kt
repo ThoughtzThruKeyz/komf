@@ -43,9 +43,11 @@ class KavitaClient(
 ) {
     private val updatesRateLimiter = rateLimiter(eventsPerInterval = 120, interval = 60.seconds)
 
-    // Kavita waits up to 30 seconds for its database lock before failing a write,
-    // so give writes longer than that to get Kavita's own answer.
-    private val writeTimeout = 90.seconds
+    // Kavita saves a chapter's genres, tags and each role of people separately, and
+    // each of those saves can wait up to 60 seconds for its database. Its log showed
+    // single chapter saves taking over 90 seconds while it was busy, so give writes
+    // long enough to get Kavita's own answer.
+    private val writeTimeout = 5.minutes
 
     suspend fun getSeries(seriesId: KavitaSeriesId): KavitaSeries {
         return ktor.get("api/series/${seriesId.value}").body()
@@ -172,6 +174,16 @@ class KavitaClient(
         return Image(response.body(), contentType.toString())
     }
 
+    suspend fun getVolumeCover(volumeId: KavitaVolumeId): Image {
+        val response = ktor.get("api/image/volume-cover") {
+            parameter("volumeId", volumeId.value)
+            parameter("apiKey", apiKey)
+        }
+
+        val contentType = response.contentType()
+        return Image(response.body(), contentType.toString())
+    }
+
     suspend fun uploadSeriesCover(seriesId: KavitaSeriesId, cover: Image, lockCover: Boolean) {
         updatesRateLimiter.acquire()
         val base64Image = Base64.getEncoder().encodeToString(cover.bytes)
@@ -219,6 +231,20 @@ class KavitaClient(
     suspend fun scanLibrary(libraryId: KavitaLibraryId) {
         ktor.post("api/library/scan") {
             parameter("libraryId", libraryId.value)
+        }
+    }
+
+    // Queues one background job in Kavita that rebuilds every unlocked cover of the series from its files.
+    suspend fun refreshSeriesCovers(libraryId: KavitaLibraryId, seriesId: KavitaSeriesId) {
+        ktor.post("api/series/refresh-metadata") {
+            timeout { socketTimeoutMillis = writeTimeout.inWholeMilliseconds }
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("libraryId", libraryId.value)
+                put("seriesId", seriesId.value)
+                put("forceUpdate", true)
+                put("forceColorscape", false)
+            })
         }
     }
 
