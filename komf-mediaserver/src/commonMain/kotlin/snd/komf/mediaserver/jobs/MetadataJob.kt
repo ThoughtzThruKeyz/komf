@@ -64,6 +64,11 @@ sealed interface MetadataJobEvent {
 
     data object PostProcessingStartEvent : MetadataJobEvent
 
+    data class PostProcessingProgressEvent(
+        val completedSteps: Int,
+        val totalSteps: Int,
+    ) : MetadataJobEvent
+
     data class ProcessingErrorEvent(val message: String) : MetadataJobEvent
     data object CompletionEvent : MetadataJobEvent
 }

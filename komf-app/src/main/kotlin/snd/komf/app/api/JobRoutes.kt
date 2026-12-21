@@ -21,6 +21,7 @@ import snd.komf.api.job.KomfMetadataJobEvent
 import snd.komf.api.job.KomfMetadataJobId
 import snd.komf.api.job.KomfMetadataJobStatus
 import snd.komf.api.job.eventsStreamNotFoundName
+import snd.komf.api.job.postProcessingProgressName
 import snd.komf.api.job.postProcessingStartName
 import snd.komf.api.job.processingErrorEvent
 import snd.komf.api.job.providerBookEventName
@@ -31,6 +32,7 @@ import snd.komf.app.api.mappers.fromProvider
 import snd.komf.mediaserver.jobs.KomfJobTracker
 import snd.komf.mediaserver.jobs.MetadataJob
 import snd.komf.mediaserver.jobs.MetadataJobEvent.CompletionEvent
+import snd.komf.mediaserver.jobs.MetadataJobEvent.PostProcessingProgressEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.PostProcessingStartEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.ProcessingErrorEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.ProviderBookEvent
@@ -91,6 +93,10 @@ class JobRoutes(
                                 json.encodeToString(KomfMetadataJobEvent.PostProcessingStartEvent),
                                 postProcessingStartName
                             )
+                        )
+
+                        is PostProcessingProgressEvent -> send(
+                            ServerSentEvent(json.encodeToString(event.toDto()), postProcessingProgressName)
                         )
 
                         is ProcessingErrorEvent -> send(
@@ -168,6 +174,10 @@ private fun ProviderCompletedEvent.toDto() = KomfMetadataJobEvent.ProviderComple
 )
 
 private fun PostProcessingStartEvent.toDto() = KomfMetadataJobEvent.PostProcessingStartEvent
+private fun PostProcessingProgressEvent.toDto() = KomfMetadataJobEvent.PostProcessingProgressEvent(
+    completedSteps = completedSteps,
+    totalSteps = totalSteps,
+)
 
 private fun ProcessingErrorEvent.toDto() = KomfMetadataJobEvent.ProcessingErrorEvent(message)
 

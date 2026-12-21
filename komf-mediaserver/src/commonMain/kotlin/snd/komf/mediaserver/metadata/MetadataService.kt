@@ -17,6 +17,7 @@ import snd.komf.mediaserver.MediaServerClient
 import snd.komf.mediaserver.jobs.KomfJobTracker
 import snd.komf.mediaserver.jobs.MetadataJobEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.CompletionEvent
+import snd.komf.mediaserver.jobs.MetadataJobEvent.PostProcessingProgressEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.PostProcessingStartEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.ProcessingErrorEvent
 import snd.komf.mediaserver.jobs.MetadataJobEvent.ProviderBookEvent
@@ -143,7 +144,9 @@ class MetadataService(
             } else SeriesAndBookMetadata(seriesMetadata.metadata, bookMetadata)
 
             eventFlow.emit(PostProcessingStartEvent)
-            metadataUpdateService.updateMetadata(series, metadata.withSeriesPeopleFromBooks())
+            metadataUpdateService.updateMetadata(series, metadata.withSeriesPeopleFromBooks()) { completed, total ->
+                eventFlow.emit(PostProcessingProgressEvent(completed, total))
+            }
             seriesMatchRepository.save(
                 seriesId = series.id,
                 type = MANUAL,
@@ -235,7 +238,9 @@ class MetadataService(
             }
 
             eventFlow.emit(PostProcessingStartEvent)
-            metadataUpdateService.updateMetadata(series, metadata.withSeriesPeopleFromBooks())
+            metadataUpdateService.updateMetadata(series, metadata.withSeriesPeopleFromBooks()) { completed, total ->
+                eventFlow.emit(PostProcessingProgressEvent(completed, total))
+            }
             logger.info { "finished metadata update of series \"${seriesTitle}\" ${series.id}" }
         }
 
