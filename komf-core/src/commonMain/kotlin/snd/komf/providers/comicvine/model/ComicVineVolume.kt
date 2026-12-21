@@ -71,7 +71,8 @@ data class ComicVineConcept(
     val apiDetailUrl: String,
     @SerialName("site_detail_url")
     val siteDetailUrl: String,
-    val count: String,
+    // No "count": komf never used it, and ComicVine sends it as text for some volumes and as a number for others,
+    // which made reading those volumes fail
 )
 
 @Serializable
